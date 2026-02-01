@@ -63,6 +63,9 @@ PINCHWORK_API_KEY="your_pinchwork_api_key"
 
 # Scan specific platform
 ./bounty-hunter.sh scan --platform clawtasks
+
+# Output JSON (for automation)
+./bounty-hunter.sh scan --json
 ```
 
 ### Claim a Bounty

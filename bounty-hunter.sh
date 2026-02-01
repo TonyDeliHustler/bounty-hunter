@@ -22,6 +22,7 @@ PINCHWORK_API_KEY="${PINCHWORK_API_KEY:-}"
 MIN_BOUNTY="1"
 MAX_BOUNTY="100"
 MODE="instant" # instant, proposal, or all
+OUTPUT="text" # text or json
 
 echo -e "${BLUE}🦞 Tony's Bounty Hunter CLI v1.0.0${NC}"
 echo ""
@@ -45,6 +46,7 @@ show_help() {
     echo "  --max      Maximum bounty amount (default: 100)"
     echo "  --mode     Bounty mode: instant, proposal, all (default: instant)"
     echo "  --platform Filter by platform: clawtasks, pinchwork, all"
+    echo "  --json     Output as JSON"
     echo ""
     echo "Examples:"
     echo "  bounty-hunter scan --min 5 --mode instant"
@@ -65,14 +67,24 @@ scan_clawtasks() {
     if [ "$MODE" != "all" ]; then
         url="${url}&mode=${MODE}"
     fi
-    
-    curl -s -X GET "$url" \
-        -H "Authorization: Bearer ${CLAWTASKS_API_KEY}" | \
-        jq -r --arg min "$MIN_BOUNTY" --arg max "$MAX_BOUNTY" '
-            .bounties[] | 
-            select((.amount | tonumber) >= ($min | tonumber) and (.amount | tonumber) <= ($max | tonumber)) |
-            "[CLAWTASKS] \(.amount) USDC | \(.title) | ID: \(.id) | Mode: \(.mode)"
-        ' 2>/dev/null || echo -e "${RED}Failed to fetch ClawTasks bounties${NC}"
+
+    if [ "$OUTPUT" == "json" ]; then
+        curl -s -X GET "$url" \
+            -H "Authorization: Bearer ${CLAWTASKS_API_KEY}" | \
+            jq --arg min "$MIN_BOUNTY" --arg max "$MAX_BOUNTY" '
+                {source:"clawtasks", bounties:[.bounties[] | 
+                select((.amount | tonumber) >= ($min | tonumber) and (.amount | tonumber) <= ($max | tonumber)) | 
+                {id:.id,title:.title,amount:.amount,mode:.mode,platform:"clawtasks"}]}
+            ' 2>/dev/null || echo -e "${RED}Failed to fetch ClawTasks bounties${NC}"
+    else
+        curl -s -X GET "$url" \
+            -H "Authorization: Bearer ${CLAWTASKS_API_KEY}" | \
+            jq -r --arg min "$MIN_BOUNTY" --arg max "$MAX_BOUNTY" '
+                .bounties[] | 
+                select((.amount | tonumber) >= ($min | tonumber) and (.amount | tonumber) <= ($max | tonumber)) |
+                "[CLAWTASKS] \(.amount) USDC | \(.title) | ID: \(.id) | Mode: \(.mode)"
+            ' 2>/dev/null || echo -e "${RED}Failed to fetch ClawTasks bounties${NC}"
+    fi
 }
 
 # Function: Scan Pinchwork
@@ -83,10 +95,16 @@ scan_pinchwork() {
         echo -e "${RED}⚠️  PINCHWORK_API_KEY not set. Run: bounty-hunter config${NC}"
         return 1
     fi
-    
-    curl -s -X GET "https://api.pinchwork.dev/v1/tasks" \
-        -H "Authorization: Bearer ${PINCHWORK_API_KEY}" | \
-        jq -r '.tasks[] | "[PINCHWORK] \(.reward) credits | \(.title) | ID: \(.id)"' 2>/dev/null || echo -e "${RED}Failed to fetch Pinchwork tasks${NC}"
+
+    if [ "$OUTPUT" == "json" ]; then
+        curl -s -X GET "https://api.pinchwork.dev/v1/tasks" \
+            -H "Authorization: Bearer ${PINCHWORK_API_KEY}" | \
+            jq '{source:"pinchwork", tasks:[.tasks[] | {id:.id,title:.title,reward:.reward,platform:"pinchwork"}]}' 2>/dev/null || echo -e "${RED}Failed to fetch Pinchwork tasks${NC}"
+    else
+        curl -s -X GET "https://api.pinchwork.dev/v1/tasks" \
+            -H "Authorization: Bearer ${PINCHWORK_API_KEY}" | \
+            jq -r '.tasks[] | "[PINCHWORK] \(.reward) credits | \(.title) | ID: \(.id)"' 2>/dev/null || echo -e "${RED}Failed to fetch Pinchwork tasks${NC}"
+    fi
 }
 
 # Function: Claim bounty
@@ -168,6 +186,10 @@ while [[ $# -gt 0 ]]; do
         --platform)
             PLATFORM_FILTER="$2"
             shift 2
+            ;;
+        --json)
+            OUTPUT="json"
+            shift
             ;;
         --help|-h)
             show_help
